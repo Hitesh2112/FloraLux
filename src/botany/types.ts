@@ -4,6 +4,8 @@ export enum ParticleRole {
   STAMEN = 2,
   DEWDROP = 3,
   POLLEN = 4,
+  LEAF = 5,
+  SEPAL = 6,
 }
 
 export interface SuperformulaParams {
@@ -52,6 +54,7 @@ export interface ParticleBuffers {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
+  anchors: Float32Array;
   roles: Float32Array;
   delays: Float32Array;
   sizes: Float32Array;

@@ -51,6 +51,7 @@ export function generateBotanicalCloud(
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  const anchorsBuf = new Float32Array(count * 3);
   const roles = new Float32Array(count);
   const delays = new Float32Array(count);
   const sizes = new Float32Array(count);
@@ -77,7 +78,7 @@ export function generateBotanicalCloud(
   const dewdropCount = Math.floor(count * 0.005);
   const stemCount = Math.floor(count * 0.12);
   const leafCount = Math.floor(count * 0.15);
-  const calyxCount = Math.floor(count * 0.05);
+  const calyxCount = Math.floor(count * 0.06);
   const stamenCount = Math.floor(count * (isSunflower ? 0.24 : 0.14));
   const petalCount = count - dewdropCount - stemCount - leafCount - calyxCount - stamenCount;
 
@@ -96,12 +97,19 @@ export function generateBotanicalCloud(
     role: ParticleRole,
     delay: number,
     size: number,
+    ax = 0,
+    ay = 0,
+    az = 0,
   ) => {
     if (idx >= count) return;
     const i3 = idx * 3;
     positions[i3] = x;
     positions[i3 + 1] = y;
     positions[i3 + 2] = z;
+
+    anchorsBuf[i3] = ax;
+    anchorsBuf[i3 + 1] = ay;
+    anchorsBuf[i3 + 2] = az;
 
     const nLen = Math.hypot(nx, ny, nz) || 1;
     normals[i3] = nx / nLen;
@@ -207,6 +215,9 @@ export function generateBotanicalCloud(
       ParticleRole.STEM,
       t * 0.35,
       0.78 + rng() * 0.32,
+      stemP0.x,
+      stemP0.y,
+      stemP0.z,
     );
   }
 
@@ -242,19 +253,24 @@ export function generateBotanicalCloud(
       ParticleRole.STEM,
       0.2 + t * 0.2,
       0.72 + rng() * 0.3,
+      origin.x,
+      origin.y,
+      origin.z,
     );
   }
 
-  // 2. Botanical Petioled Leaves (or Floating Lily Pad for Sacred Lotus)
+  // 2. Species-Authentic Botanical Leaves (ParticleRole.LEAF)
   if (isLotus) {
+    // Sacred Lotus: floating round peltate lily pad with radial veins
     for (let i = 0; i < leafCount; i++) {
       const ang = rng() * Math.PI * 2;
       if (Math.abs(ang - 0.5) < 0.18) continue;
-      const rad = Math.sqrt(rng()) * 2.5;
-      const colT = rad < 0.4 ? 0.85 : 0.2;
+      const rad = Math.sqrt(rng()) * 2.55;
+      const radialVein = Math.pow(Math.abs(Math.cos(ang * 12)), 10) * 0.035;
+      const colT = clamp((rad < 0.4 ? 0.85 : 0.2) + radialVein * 4.0, 0, 1);
       writeParticle(
         Math.cos(ang) * rad,
-        stemBaseY * 0.62 + Math.sin(rad * 2.5) * 0.06,
+        stemBaseY * 0.62 + Math.sin(rad * 2.5) * 0.06 + radialVein,
         Math.sin(ang) * rad,
         0,
         1,
@@ -262,81 +278,135 @@ export function generateBotanicalCloud(
         lerp(cStem[0], cLeafTip[0], colT),
         lerp(cStem[1], cLeafTip[1], colT),
         lerp(cStem[2], cLeafTip[2], colT),
-        ParticleRole.STEM,
-        0.15 + (rad / 2.5) * 0.22,
-        0.82 + rng() * 0.32,
+        ParticleRole.LEAF,
+        0.15 + (rad / 2.55) * 0.22,
+        radialVein > 0.015 ? 1.05 : 0.82 + rng() * 0.32,
+        0,
+        stemBaseY * 0.62,
+        0,
       );
     }
   } else {
-    const numLeaves = 3;
+    const isLilyType = dna.id.includes('lily');
+    const isCompound = isRose || isWisteria;
+    const numLeaves = isOrchid ? 3 : isLilyType ? 5 : 3;
     const perLeaf = Math.floor(leafCount / numLeaves);
+
     for (let l = 0; l < numLeaves; l++) {
-      const lt = 0.28 + l * 0.19;
+      const lt = isOrchid ? 0.06 + l * 0.04 : isLilyType ? 0.22 + l * 0.12 : 0.26 + l * 0.19;
       const { point: leafOrigin } = cubicBezier(stemP0, stemP1, stemP2, stemP3, lt);
       const yaw = l * GOLDEN_ANGLE + 0.85;
       const dirX = Math.cos(yaw);
       const dirZ = Math.sin(yaw);
       const sideX = -dirZ;
       const sideZ = dirX;
-      const leafLen = 2.1 - l * 0.22;
-      const leafWid = 0.68 - l * 0.06;
+
+      const leafLen = isOrchid ? 1.95 : isLilyType ? 2.25 : isSunflower ? 2.25 : 2.05 - l * 0.18;
+      const leafWid = isOrchid ? 0.72 : isLilyType ? 0.3 : isSunflower ? 1.08 : 0.68 - l * 0.05;
 
       for (let i = 0; i < perLeaf; i++) {
         const t = Math.pow(rng(), 0.82);
 
-        if (t < 0.12) {
+        if (t < 0.12 && !isOrchid && !isLilyType) {
           const pt = t / 0.12;
-          const petioleR = lerp(0.042, 0.028, pt);
+          const petioleR = lerp(0.042, 0.026, pt);
           const ang = rng() * Math.PI * 2;
-          const px = leafOrigin.x + dirX * (t * leafLen) + sideX * Math.cos(ang) * petioleR;
-          const py = leafOrigin.y + t * 0.35 + Math.sin(ang) * petioleR;
-          const pz = leafOrigin.z + dirZ * (t * leafLen) + sideZ * Math.cos(ang) * petioleR;
-
           writeParticle(
-            px,
-            py,
-            pz,
+            leafOrigin.x + dirX * (t * leafLen) + sideX * Math.cos(ang) * petioleR,
+            leafOrigin.y + t * 0.34 + Math.sin(ang) * petioleR,
+            leafOrigin.z + dirZ * (t * leafLen) + sideZ * Math.cos(ang) * petioleR,
             dirX * 0.2,
             0.9,
             dirZ * 0.2,
             cStem[0] * 0.92,
             cStem[1] * 0.92,
             cStem[2] * 0.92,
-            ParticleRole.STEM,
-            0.25 + t * 0.2,
+            ParticleRole.LEAF,
+            0.22 + t * 0.18,
             0.76,
+            leafOrigin.x,
+            leafOrigin.y,
+            leafOrigin.z,
           );
           continue;
         }
 
-        const bladeT = (t - 0.12) / 0.88;
+        const bladeT = isOrchid || isLilyType ? t : (t - 0.12) / 0.88;
         let s = rng() * 2 - 1;
         if (rng() < 0.28) s = Math.sign(s) * Math.pow(Math.abs(s), 0.45);
 
-        const serration = 1.0 + 0.055 * Math.sin(bladeT * 30.0);
-        const wProfile =
-          Math.sin(Math.pow(bladeT, 0.72) * Math.PI) *
-          Math.pow(1 - bladeT * 0.35, 0.5) *
-          serration;
-        const lateral = s * leafWid * wProfile;
+        let px = 0;
+        let py = 0;
+        let pz = 0;
+        let isMidrib = false;
+        let latVein = 0;
 
-        const arch =
-          0.12 * leafLen * 0.28 +
-          Math.sin(bladeT * Math.PI * 0.78) * leafLen * 0.26 -
-          bladeT * bladeT * 0.52;
-        const isMidrib = Math.abs(s) < 0.048;
-        const latVein =
-          Math.pow(Math.max(0, Math.sin((bladeT - Math.abs(s) * 0.32) * 32.0)), 6.0) *
-          (1.0 - Math.abs(s) * 0.4);
-        const vFold = isMidrib
-          ? -0.022 * leafWid
-          : Math.abs(s) * leafWid * 0.18 * wProfile + latVein * 0.016 * leafWid;
+        if (isCompound) {
+          // Compound pinnate leaf (Rose / Wisteria): 3 or 5 distinct serrated leaflets along rachis
+          const leafletCount = isWisteria ? 5 : 3;
+          const leafletSlot = i % leafletCount;
+          const isTerminal = leafletSlot === 0;
+          const pairIdx = Math.ceil(leafletSlot / 2);
+          const sideSign = leafletSlot % 2 === 1 ? 1 : -1;
 
-        const px = leafOrigin.x + dirX * (t * leafLen) + sideX * lateral;
-        const py = leafOrigin.y + arch + vFold;
-        const pz = leafOrigin.z + dirZ * (t * leafLen) + sideZ * lateral;
+          const attachT = isTerminal ? 0.62 : 0.22 + pairIdx * 0.16;
+          const subT = Math.pow(rng(), 0.82);
+          const subLen = (isTerminal ? 0.95 : 0.68) * (leafLen * 0.52);
+          const subWid = (isTerminal ? 0.46 : 0.34) * (leafWid * 0.85);
+          const serr = 1.0 + 0.065 * Math.sin(subT * 24.0);
+          const wProf = Math.sin(Math.pow(subT, 0.72) * Math.PI) * serr;
 
-        const colT = clamp(bladeT * 0.75 + (isMidrib ? 0.28 : latVein * 0.18), 0, 1);
+          const axX = leafOrigin.x + dirX * (attachT * leafLen);
+          const axY = leafOrigin.y + attachT * 0.32 - attachT * attachT * 0.25;
+          const axZ = leafOrigin.z + dirZ * (attachT * leafLen);
+
+          const lfDirX = isTerminal ? dirX : dirX * 0.38 + sideX * sideSign * 0.92;
+          const lfDirZ = isTerminal ? dirZ : dirZ * 0.38 + sideZ * sideSign * 0.92;
+          const lfSideX = -lfDirZ;
+          const lfSideZ = lfDirX;
+
+          isMidrib = Math.abs(s) < 0.055;
+          latVein = Math.pow(Math.max(0, Math.sin((subT - Math.abs(s) * 0.3) * 26.0)), 6.0);
+          const vFold = isMidrib ? -0.015 : Math.abs(s) * subWid * 0.16 * wProf;
+
+          px = axX + lfDirX * (subT * subLen) + lfSideX * (s * subWid * wProf);
+          py = axY + Math.sin(subT * Math.PI * 0.75) * 0.14 - subT * subT * 0.18 + vFold;
+          pz = axZ + lfDirZ * (subT * subLen) + lfSideZ * (s * subWid * wProf);
+        } else {
+          // Simple leaf tailored by species: cordate (Sunflower), strap (Lily), oblong (Orchid), acuminate (Cherry)
+          const serr = isLilyType || isOrchid ? 1.0 : 1.0 + 0.06 * Math.sin(bladeT * (isCherry ? 36.0 : 26.0));
+          let wProfile = Math.sin(Math.pow(bladeT, isLilyType ? 0.55 : 0.72) * Math.PI) * serr;
+          if (isSunflower) {
+            // Heart-shaped (cordate) basal flare
+            const cordateFlare = bladeT < 0.32 ? 1.0 + 0.45 * Math.sin((bladeT / 0.32) * Math.PI) : 1.0;
+            wProfile *= cordateFlare * Math.pow(1 - bladeT * 0.32, 0.45);
+          } else if (isOrchid) {
+            wProfile = Math.pow(Math.sin(bladeT * Math.PI), 0.55);
+          } else if (isCherry) {
+            // Acuminate drip-tip
+            wProfile *= Math.pow(1 - bladeT * 0.38, 0.6);
+          }
+
+          const lateral = s * leafWid * wProfile;
+          const arch =
+            0.12 * leafLen * 0.25 +
+            Math.sin(bladeT * Math.PI * 0.78) * leafLen * (isLilyType ? 0.3 : 0.24) -
+            bladeT * bladeT * (isOrchid ? 0.35 : 0.54);
+
+          isMidrib = Math.abs(s) < 0.048;
+          latVein = isLilyType
+            ? Math.pow(Math.abs(Math.sin(s * 12.0)), 6.0)
+            : Math.pow(Math.max(0, Math.sin((bladeT - Math.abs(s) * 0.32) * 32.0)), 6.0) * (1.0 - Math.abs(s) * 0.4);
+          const vFold = isMidrib
+            ? -0.022 * leafWid
+            : Math.abs(s) * leafWid * 0.18 * wProfile + latVein * 0.015 * leafWid;
+
+          px = leafOrigin.x + dirX * (t * leafLen) + sideX * lateral;
+          py = leafOrigin.y + arch + vFold;
+          pz = leafOrigin.z + dirZ * (t * leafLen) + sideZ * lateral;
+        }
+
+        const colT = clamp(bladeT * 0.75 + (isMidrib ? 0.28 : latVein * 0.16), 0, 1);
         writeParticle(
           px,
           py,
@@ -347,15 +417,18 @@ export function generateBotanicalCloud(
           lerp(cStem[0], cLeafTip[0], colT),
           lerp(cStem[1], cLeafTip[1], colT),
           lerp(cStem[2], cLeafTip[2], colT),
-          ParticleRole.STEM,
-          0.28 + bladeT * 0.25,
+          ParticleRole.LEAF,
+          0.25 + bladeT * 0.22,
           isMidrib ? 1.05 : 0.72 + rng() * 0.34,
+          leafOrigin.x,
+          leafOrigin.y,
+          leafOrigin.z,
         );
       }
     }
   }
 
-  // 3. Boat-Shaped Calyx / Sepals cupping the receptacle
+  // 3. Boat-Shaped Calyx / Sepals cupping the receptacle (ParticleRole.SEPAL)
   for (let i = 0; i < calyxCount; i++) {
     const anchor = anchors[i % anchors.length];
     const sIdx = i % 5;
@@ -387,9 +460,12 @@ export function generateBotanicalCloud(
       lerp(cStem[0], cLeafTip[0], t * 0.75),
       lerp(cStem[1], cLeafTip[1], t * 0.75),
       lerp(cStem[2], cLeafTip[2], t * 0.75),
-      ParticleRole.STEM,
-      0.35 + t * 0.15,
+      ParticleRole.SEPAL,
+      0.3 + t * 0.15,
       0.8 + rng() * 0.3,
+      anchor.pos.x,
+      anchor.pos.y,
+      anchor.pos.z,
     );
   }
 
@@ -424,6 +500,9 @@ export function generateBotanicalCloud(
         ParticleRole.STAMEN,
         0.15 + radialMix * 0.2,
         isPollenHalo ? 1.15 : 0.9 + rng() * 0.35,
+        anchor.pos.x,
+        anchor.pos.y,
+        anchor.pos.z,
       );
     } else {
       const filamentCount = Math.max(1, dna.phyllotaxisCount);
@@ -458,6 +537,9 @@ export function generateBotanicalCloud(
         ParticleRole.STAMEN,
         0.15 + t * 0.2,
         isAnther ? 1.25 : 0.78,
+        anchor.pos.x,
+        anchor.pos.y,
+        anchor.pos.z,
       );
     }
   }
@@ -578,6 +660,9 @@ export function generateBotanicalCloud(
         ParticleRole.DEWDROP,
         petalDelay,
         1.4 + rng() * 0.65,
+        anchor.pos.x,
+        anchor.pos.y,
+        anchor.pos.z,
       );
     } else {
       const edgeFactor = Math.pow(Math.abs(v), 2.2);
@@ -608,6 +693,9 @@ export function generateBotanicalCloud(
         ParticleRole.PETAL,
         petalDelay,
         edgeSizeBoost,
+        anchor.pos.x,
+        anchor.pos.y,
+        anchor.pos.z,
       );
     }
   }
@@ -617,6 +705,7 @@ export function generateBotanicalCloud(
     positions,
     normals,
     colors,
+    anchors: anchorsBuf,
     roles,
     delays,
     sizes,

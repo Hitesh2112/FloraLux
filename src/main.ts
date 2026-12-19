@@ -215,7 +215,7 @@ function bootstrap(): void {
     const elapsed = clock.elapsedTime;
 
     if (morphProgress < 1.0) {
-      morphProgress = Math.min(1.0, morphProgress + delta * 0.85);
+      morphProgress = Math.min(1.0, morphProgress + delta * 0.55);
     }
 
     gpgpu.step({
